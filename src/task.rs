@@ -261,8 +261,15 @@ pub fn schedule() {
     // actually switching contexts. Manual context switching can be done via
     // the scheduler's switch_to() method.
 
-    // Just update task states for now
-    let mut scheduler = crate::SCHEDULER.lock();
+    // Just update task states for now.
+    // Use try_lock: this runs inside the timer interrupt handler, so if the
+    // mainline code already holds the scheduler lock (e.g. while adding tasks),
+    // a blocking lock() here would deadlock. Skipping this tick is harmless
+    // since scheduling is best-effort and runs again on the next tick.
+    let mut scheduler = match crate::SCHEDULER.try_lock() {
+        Some(guard) => guard,
+        None => return,
+    };
 
     if scheduler.tasks.is_empty() {
         return;

@@ -1,6 +1,10 @@
 [unstable]
 build-std = ["core", "compiler_builtins", "alloc"]
 build-std-features = ["compiler-builtins-mem"]
+# Current Rust nightly gates JSON target-spec files behind this flag.
+# Setting it here means `cargo build` / `cargo bootimage` work without any
+# extra command-line flags or environment variables.
+json-target-spec = true
 
 [build]
 target = "x86_64-myos.json"

@@ -1,0 +1,4 @@
+# Keep the vendored bootloader exactly as upstream shipped it (LF line endings),
+# so its assembly (.s) and target spec build identically on every platform
+# regardless of the cloning machine's core.autocrlf setting.
+vendor/bootloader/** -text

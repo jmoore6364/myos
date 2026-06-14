@@ -142,6 +142,15 @@ MyOS
 
 ## Prerequisites
 
+> **On Windows?** See **[WINDOWS.md](WINDOWS.md)** for a complete native
+> (non-WSL) setup — toolchain, MSVC linker, QEMU, and the one required
+> `snapshot=on` run flag. The bootloader patches needed for current nightly are
+> already vendored in this repo, so it builds out of the box.
+
+> **Toolchain note:** MyOS requires the **nightly** toolchain with the
+> `rust-src` and `llvm-tools-preview` components (pinned in
+> `rust-toolchain.toml`). Use `rustup`; a single stable install will not work.
+
 ### Linux/macOS/Windows (WSL)
 
 1. **Rust** (nightly toolchain)
@@ -188,9 +197,16 @@ cargo bootimage
 # Run in QEMU
 cargo run
 
-# Or manually:
-qemu-system-x86_64 -drive format=raw,file=target/x86_64-myos/debug/bootimage-myos.bin
+# Or manually (snapshot=on is required on QEMU 7+/11, see note below):
+qemu-system-x86_64 -drive format=raw,file=target/x86_64-myos/debug/bootimage-myos.bin,snapshot=on -m 128M
 ```
+
+> **`snapshot=on` is required.** On QEMU 7+/11 the image size is not a multiple
+> of the host disk's request alignment, so QEMU refuses to open it read-write and
+> exits immediately (*"Image size is not a multiple of request alignment"*).
+> `snapshot=on` opens the image read-only and writes to a throwaway overlay.
+> `cargo run` and `cargo test` already pass this flag via the bootimage
+> `run-command` in `Cargo.toml`.
 
 ## Quick Start Guide
 

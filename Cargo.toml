@@ -24,7 +24,25 @@ panic = "abort"
 [profile.release]
 panic = "abort"
 
+[patch.crates-io]
+# Use a vendored, patched copy of bootloader 0.9.23. The upstream crate ships a
+# target spec and panic handler that no longer build on current Rust nightly
+# (numeric target fields as strings, missing `rustc-abi`, stale `data-layout`,
+# and `#[no_mangle]` on the panic handler). The patches live in vendor/bootloader
+# so the build is reproducible and survives `cargo clean`. See WINDOWS.md.
+bootloader = { path = "vendor/bootloader" }
+
 [package.metadata.bootimage]
+# `snapshot=on` is required on QEMU 7+/11: the boot image size is not a multiple
+# of the host disk's request alignment, so QEMU refuses to open it read-write
+# ("Image size is not a multiple of request alignment"). snapshot=on writes to a
+# throwaway overlay instead, so the backing file is opened read-only. This makes
+# both `cargo run` and `cargo test` work out of the box.
+run-command = [
+    "qemu-system-x86_64",
+    "-drive", "format=raw,file={},snapshot=on",
+    "-m", "128M"
+]
 test-args = [
     "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
     "-serial", "stdio",

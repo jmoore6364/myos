@@ -174,6 +174,12 @@ pub extern "C" fn _start(boot_info: &'static mut bootloader::BootInfo) -> ! {
 
     println!("[3/6] Initializing PIC...");
     unsafe { interrupts::PICS.lock().initialize() };
+    // Mask all hardware IRQs except Timer (IRQ0) and Keyboard (IRQ1).
+    // The ATA driver uses PIO polling and has no IRQ handler, so leaving the
+    // disk interrupt (IRQ14) unmasked would raise a Segment-Not-Present fault
+    // the instant interrupts are enabled. 0xFC = keep IRQ0/IRQ1, mask the rest
+    // (including IRQ2 cascade, which disables the slave PIC / IRQ8-15).
+    unsafe { interrupts::PICS.lock().write_masks(0xFC, 0xFF) };
 
     println!("[4/6] Initializing memory...");
     memory::init(boot_info);
