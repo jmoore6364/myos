@@ -305,14 +305,17 @@ extern "C" fn syscall_interrupt_handler() {
             "push r14",
             "push r15",
 
-            // Prepare arguments for syscall_handler
-            // syscall_handler(syscall_num: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64, arg5: u64) -> u64
-            // Get syscall number from saved RAX (14*8 bytes up on stack)
-            "mov rax, [rsp + 14*8]",  // syscall number (was in RAX)
-            // RDI, RSI, RDX already contain arg1, arg2, arg3
-            "mov rcx, r10",           // arg4 (from R10)
-            "mov r8, r8",             // arg5 (already in R8)
-            "mov r9, r9",             // arg6 (already in R9)
+            // Marshal the user syscall ABI into the System V AMD64 calling
+            // convention expected by syscall_dispatcher(num, a1, a2, a3, a4, a5):
+            //   user ABI:  RAX=num RDI=a1 RSI=a2 RDX=a3 R10=a4 R8=a5 R9=a6
+            //   System V:  RDI=num RSI=a1 RDX=a2 RCX=a3 R8=a4 R9=a5
+            // Done in this order so no source register is clobbered before use.
+            "mov r9, r8",             // a5 -> 6th arg (R9)
+            "mov r8, r10",            // a4 -> 5th arg (R8)
+            "mov rcx, rdx",           // a3 -> 4th arg (RCX)
+            "mov rdx, rsi",           // a2 -> 3rd arg (RDX)
+            "mov rsi, rdi",           // a1 -> 2nd arg (RSI)
+            "mov rdi, [rsp + 14*8]",  // num -> 1st arg (RDI), from saved RAX
 
             // Call the Rust syscall handler
             "call {syscall_handler}",

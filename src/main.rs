@@ -222,6 +222,12 @@ pub extern "C" fn _start(boot_info: &'static mut bootloader::BootInfo) -> ! {
     #[cfg(test)]
     test_main();
 
+    // --- Issue #11 demo: round-trip a prompt through the AI syscall (INT 0x80). ---
+    // Proves the model is reachable as a kernel primitive. Backend is the stub in
+    // syscall_ai_query; real on-device inference is issue #28.
+    println!("[#11] ai(\"hi\") via INT 0x80 -> {}", syscall::ai("hi"));
+    println!();
+
     // Print initial shell prompt
     print!("> ");
 

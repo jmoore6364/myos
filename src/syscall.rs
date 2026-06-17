@@ -40,6 +40,7 @@ pub enum SyscallNumber {
     MsgSnd = 29,
     MsgRcv = 30,
     MsgCtl = 31,
+    AiQuery = 32,
 }
 
 impl SyscallNumber {
@@ -77,6 +78,7 @@ impl SyscallNumber {
             29 => Some(SyscallNumber::MsgSnd),
             30 => Some(SyscallNumber::MsgRcv),
             31 => Some(SyscallNumber::MsgCtl),
+            32 => Some(SyscallNumber::AiQuery),
             _ => None,
         }
     }
@@ -99,7 +101,7 @@ pub fn syscall_handler(
     arg1: u64,
     arg2: u64,
     arg3: u64,
-    _arg4: u64,
+    arg4: u64,
     _arg5: u64,
 ) -> u64 {
     match SyscallNumber::from_u64(syscall_num) {
@@ -135,6 +137,7 @@ pub fn syscall_handler(
         Some(SyscallNumber::MsgSnd) => syscall_msgsnd(arg1, arg2, arg3),
         Some(SyscallNumber::MsgRcv) => syscall_msgrcv(arg1, arg2, arg3),
         Some(SyscallNumber::MsgCtl) => syscall_msgctl(arg1, arg2),
+        Some(SyscallNumber::AiQuery) => syscall_ai_query(arg1, arg2, arg3, arg4),
         None => {
             println!("Unknown syscall: {}", syscall_num);
             u64::MAX // Error code
@@ -177,6 +180,39 @@ fn syscall_print(str_ptr: u64, len: u64) -> u64 {
             u64::MAX // Invalid UTF-8
         }
     }
+}
+
+/// Syscall: query the OS language model ("HAL").
+/// arg1: prompt pointer   arg2: prompt length
+/// arg3: output buffer    arg4: output buffer capacity
+/// Returns the number of bytes written to the output buffer, or u64::MAX on error.
+fn syscall_ai_query(prompt_ptr: u64, prompt_len: u64, out_ptr: u64, out_cap: u64) -> u64 {
+    // TODO(#16): validate that the pointers lie in the caller's address space.
+    if prompt_ptr == 0 || prompt_len == 0 || prompt_len > 4096 {
+        return u64::MAX;
+    }
+    if out_ptr == 0 || out_cap == 0 {
+        return u64::MAX;
+    }
+
+    let prompt = unsafe {
+        let slice = core::slice::from_raw_parts(prompt_ptr as *const u8, prompt_len as usize);
+        match core::str::from_utf8(slice) {
+            Ok(s) => s,
+            Err(_) => return u64::MAX,
+        }
+    };
+
+    // --- Stubbed backend (issue #11). Real on-device inference is issue #28. ---
+    // Echo the prompt back so the full syscall path is observable end-to-end.
+    let response = alloc::format!("[HAL stub] you said: {}", prompt);
+    let bytes = response.as_bytes();
+
+    let n = core::cmp::min(bytes.len(), out_cap as usize);
+    unsafe {
+        core::ptr::copy_nonoverlapping(bytes.as_ptr(), out_ptr as *mut u8, n);
+    }
+    n as u64
 }
 
 /// Syscall: Get system uptime in seconds
@@ -609,6 +645,29 @@ pub fn sys_print(s: &str) {
             lateout("rax") _,
         );
     }
+}
+
+/// Ask the OS language model ("HAL") through the AI syscall (INT 0x80, #32).
+/// Kernel-resident callers (shell, HALScript) use this so they exercise the
+/// real syscall path rather than calling the backend directly.
+pub fn ai(prompt: &str) -> alloc::string::String {
+    use alloc::string::String;
+    let mut buf = [0u8; 2048];
+    let mut ret: u64 = SyscallNumber::AiQuery as u64; // number in, byte count out
+    unsafe {
+        asm!(
+            "int 0x80",
+            inout("rax") ret,
+            in("rdi") prompt.as_ptr() as u64,
+            in("rsi") prompt.len() as u64,
+            in("rdx") buf.as_mut_ptr() as u64,
+            in("r10") buf.len() as u64,
+        );
+    }
+    if ret == u64::MAX {
+        return String::from("[ai error]");
+    }
+    String::from_utf8_lossy(&buf[..ret as usize]).into_owned()
 }
 
 /// Get system uptime in seconds

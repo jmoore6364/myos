@@ -343,6 +343,16 @@ impl Interpreter {
             "uptime" => {
                 Ok(Value::Number(crate::time::uptime_seconds() as i64))
             }
+            "ai" => {
+                if args.len() != 1 {
+                    return Err(format!("ai() takes 1 argument, got {}", args.len()));
+                }
+                let value = self.eval_expr(args[0].clone())?;
+                match value {
+                    Value::String(s) => Ok(Value::String(crate::syscall::ai(&s))),
+                    _ => Err(String::from("ai() requires a string prompt")),
+                }
+            }
             "abs" => {
                 if args.len() != 1 {
                     return Err(format!("abs() takes 1 argument, got {}", args.len()));
