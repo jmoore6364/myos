@@ -12,20 +12,23 @@ build:
 # of the host request alignment, so QEMU refuses to open it read-write. snapshot
 # mode writes to a throwaway overlay (disk changes are not persisted to the file).
 
+# NOTE: -m 512M gives headroom for the 128 MiB kernel heap (model weights +
+# activations, see AI_BACKEND.md). The old 128M was too small once the heap grew.
+
 # Run in QEMU
 run:
 	@echo "Starting MyOS in QEMU..."
-	qemu-system-x86_64 -drive format=raw,file=target/x86_64-myos/debug/bootimage-myos.bin,snapshot=on -m 128M -serial stdio
+	qemu-system-x86_64 -drive format=raw,file=target/x86_64-myos/debug/bootimage-myos.bin,snapshot=on -m 512M -serial stdio
 
 # Run in QEMU with KVM acceleration (Linux only)
 run-kvm:
 	@echo "Starting MyOS in QEMU with KVM..."
-	qemu-system-x86_64 -drive format=raw,file=target/x86_64-myos/debug/bootimage-myos.bin,snapshot=on -m 128M -serial stdio -enable-kvm
+	qemu-system-x86_64 -drive format=raw,file=target/x86_64-myos/debug/bootimage-myos.bin,snapshot=on -m 512M -serial stdio -enable-kvm
 
 # Run in release mode
 run-release: build-release
 	@echo "Starting MyOS (Release) in QEMU..."
-	qemu-system-x86_64 -drive format=raw,file=target/x86_64-myos/release/bootimage-myos.bin,snapshot=on -m 128M -serial stdio
+	qemu-system-x86_64 -drive format=raw,file=target/x86_64-myos/release/bootimage-myos.bin,snapshot=on -m 512M -serial stdio
 
 # Build release version
 build-release:

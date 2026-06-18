@@ -95,7 +95,7 @@ already sets `build-std`, the custom target, and `json-target-spec = true`.
 cargo run
 
 # Or launch QEMU directly:
-qemu-system-x86_64 -drive format=raw,file=target/x86_64-myos/debug/bootimage-myos.bin,snapshot=on -m 128M
+qemu-system-x86_64 -drive format=raw,file=target/x86_64-myos/debug/bootimage-myos.bin,snapshot=on -m 512M
 ```
 
 A QEMU window titled **MyOS** opens and boots to the interactive shell:

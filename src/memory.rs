@@ -46,10 +46,19 @@ unsafe fn active_level_4_table(physical_memory_offset: VirtAddr) -> &'static mut
     &mut *page_table_ptr
 }
 
-/// A FrameAllocator that returns usable frames from the bootloader's memory map
+/// A FrameAllocator that hands out usable frames from the bootloader's memory map.
+///
+/// Frames are produced in ascending order with a stored cursor (`region_idx`,
+/// `next_frame_number`) so each allocation is O(1) amortized. The previous
+/// implementation re-scanned the whole frame iterator on every call, which is
+/// O(n^2) — fine for a 100 KiB heap but far too slow once the heap grows to
+/// tens of thousands of pages (the AI backend wants >=128 MiB; see AI_BACKEND.md).
 pub struct BootInfoFrameAllocator {
     memory_map: &'static bootloader::bootinfo::MemoryMap,
-    next: usize,
+    /// Index of the current region in the (pre-sorted) memory map.
+    region_idx: usize,
+    /// Next frame number to hand out within the current region.
+    next_frame_number: u64,
 }
 
 impl BootInfoFrameAllocator {
@@ -57,26 +66,45 @@ impl BootInfoFrameAllocator {
     pub unsafe fn init(memory_map: &'static bootloader::bootinfo::MemoryMap) -> Self {
         BootInfoFrameAllocator {
             memory_map,
-            next: 0,
+            region_idx: 0,
+            next_frame_number: 0,
         }
-    }
-
-    fn usable_frames(&self) -> impl Iterator<Item = PhysFrame> {
-        let regions = self.memory_map.iter();
-        let usable_regions = regions
-            .filter(|r| r.region_type == bootloader::bootinfo::MemoryRegionType::Usable);
-        let addr_ranges = usable_regions
-            .map(|r| r.range.start_addr()..r.range.end_addr());
-        let frame_addresses = addr_ranges.flat_map(|r| r.step_by(4096));
-        frame_addresses.map(|addr| PhysFrame::containing_address(PhysAddr::new(addr)))
     }
 }
 
 unsafe impl FrameAllocator<Size4KiB> for BootInfoFrameAllocator {
     fn allocate_frame(&mut self) -> Option<PhysFrame> {
-        let frame = self.usable_frames().nth(self.next);
-        self.next += 1;
-        frame
+        // Walk forward from the cursor to the next available frame. Regions are
+        // sorted ascending, so this yields the same frame sequence the old
+        // `usable_frames().nth(next)` produced — just without re-scanning.
+        while self.region_idx < self.memory_map.len() {
+            let region = &self.memory_map[self.region_idx];
+
+            if region.region_type != bootloader::bootinfo::MemoryRegionType::Usable {
+                self.region_idx += 1;
+                self.next_frame_number = 0;
+                continue;
+            }
+
+            // Entering a region: position the cursor at its first frame.
+            if self.next_frame_number < region.range.start_frame_number {
+                self.next_frame_number = region.range.start_frame_number;
+            }
+
+            if self.next_frame_number < region.range.end_frame_number {
+                let frame = PhysFrame::containing_address(PhysAddr::new(
+                    self.next_frame_number * 4096,
+                ));
+                self.next_frame_number += 1;
+                return Some(frame);
+            }
+
+            // Exhausted this region; advance to the next.
+            self.region_idx += 1;
+            self.next_frame_number = 0;
+        }
+
+        None
     }
 }
 
@@ -90,7 +118,10 @@ pub mod allocator {
     };
 
     pub const HEAP_START: usize = 0x_4444_4444_0000;
-    pub const HEAP_SIZE: usize = 100 * 1024; // 100 KiB
+    // 128 MiB: large enough to hold the TinyStories model weights (~58 MiB fp32)
+    // plus activations / KV cache for on-device inference (AI_BACKEND.md, #28).
+    // Requires the VM to have enough RAM — see QEMU `-m` in the Makefile.
+    pub const HEAP_SIZE: usize = 128 * 1024 * 1024; // 128 MiB
 
     #[global_allocator]
     static ALLOCATOR: LockedHeap = LockedHeap::empty();

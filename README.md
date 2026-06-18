@@ -442,7 +442,7 @@ MIT License
 ```
 0x0000_0000 - 0x0010_0000  : Real mode (1MB)
 0x0010_0000 - 0x0020_0000  : Kernel code
-0x4444_4444_0000          : Heap start (100KB)
+0x4444_4444_0000          : Heap start (128 MiB)
 0xb8000                   : VGA text buffer
 ```
 
