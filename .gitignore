@@ -25,6 +25,9 @@ Thumbs.db
 # Logs
 *.log
 
+# QEMU screendumps (verification artifacts)
+*.ppm
+
 # Old artifacts (if any)
 node_modules/
 dist/

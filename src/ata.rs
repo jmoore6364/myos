@@ -61,6 +61,9 @@ pub struct AtaDisk {
 
 lazy_static! {
     pub static ref ATA_MASTER: Mutex<Option<AtaDisk>> = Mutex::new(None);
+    /// Primary-bus slave drive. Used to carry the AI model image (#28), which is
+    /// far too big for the 2 MB boot disk. Optional: absent on a normal boot.
+    pub static ref ATA_SLAVE: Mutex<Option<AtaDisk>> = Mutex::new(None);
 }
 
 impl AtaDisk {
@@ -281,6 +284,22 @@ pub fn init() {
             crate::println!("  ATA Master: Not detected");
         }
     }
+
+    // Try to initialize the slave drive (optional model image, #28).
+    let mut slave = AtaDisk::new(Drive::Slave);
+    match slave.identify() {
+        Ok(_) => {
+            crate::println!(
+                "  ATA Slave: {} MB ({} sectors)",
+                slave.size_mb(),
+                slave.sector_count()
+            );
+            *ATA_SLAVE.lock() = Some(slave);
+        }
+        Err(_) => {
+            // No slave is the common case; stay quiet to keep the boot log clean.
+        }
+    }
 }
 
 /// Read a sector from the primary master drive
@@ -304,5 +323,20 @@ pub fn write_sector(lba: u32, buffer: &[u8]) -> Result<(), AtaError> {
 /// Get disk information
 pub fn disk_info() -> Option<(u32, u64)> {
     let disk = ATA_MASTER.lock();
+    disk.as_ref().map(|d| (d.sector_count(), d.size_mb()))
+}
+
+/// Read a sector from the primary slave drive (the model image, #28)
+pub fn read_sector_slave(lba: u32, buffer: &mut [u8]) -> Result<(), AtaError> {
+    let disk = ATA_SLAVE.lock();
+    match disk.as_ref() {
+        Some(d) => d.read_sector(lba, buffer),
+        None => Err(AtaError::DriveNotReady),
+    }
+}
+
+/// Is a slave drive present? Returns (sector_count, size_mb) if so.
+pub fn slave_info() -> Option<(u32, u64)> {
+    let disk = ATA_SLAVE.lock();
     disk.as_ref().map(|d| (d.sector_count(), d.size_mb()))
 }

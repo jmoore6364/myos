@@ -32,6 +32,7 @@ mod ata;
 mod simplefs;
 mod elf;
 mod usermode;
+mod ai;
 
 lazy_static! {
     pub static ref SHELL: Mutex<shell::Shell> = Mutex::new(shell::Shell::new());
@@ -198,6 +199,10 @@ pub extern "C" fn _start(boot_info: &'static mut bootloader::BootInfo) -> ! {
 
     println!("[9/12] Initializing filesystem...");
     simplefs::init();
+
+    // Load the on-device AI model from the optional slave drive (#28). No-op if
+    // the model image isn't attached, so a normal boot is unaffected.
+    ai::init();
 
     println!("[10/12] Enabling interrupts...");
     x86_64::instructions::interrupts::enable();

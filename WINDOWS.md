@@ -116,6 +116,27 @@ Click the window and type `help` to get started.
 > writes to a throwaway overlay (the `.bin` is opened read-only), which fixes it.
 > Disk writes inside the OS are therefore **not** persisted between runs.
 
+### Running with the AI model (#28)
+
+The on-device model is too big for the 2 MB boot disk, so it rides on a second
+drive attached as the primary ATA **slave**. Build the image, then boot with it:
+
+```powershell
+# Tiny synthetic image to smoke-test the loader (no model download needed):
+pwsh tools/build-model-image.ps1 -Synthetic -Out model.img
+
+# ...or pack the real llama2.c files (see AI_BACKEND.md):
+pwsh tools/build-model-image.ps1 -Model model.bin -Tokenizer tokenizer.bin -Out model.img
+
+qemu-system-x86_64 `
+  -drive format=raw,file=target/x86_64-myos/debug/bootimage-myos.bin,snapshot=on `
+  -drive format=raw,file=model.img,if=ide,index=1,snapshot=on `
+  -m 512M
+```
+
+On boot you'll see `AI model: loaded <N> KiB weights + <N> KiB tokenizer`. Without
+the drive, MyOS boots normally and simply skips AI loading.
+
 ---
 
 ## 4. What the repo already patches for you

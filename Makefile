@@ -30,6 +30,16 @@ run-release: build-release
 	@echo "Starting MyOS (Release) in QEMU..."
 	qemu-system-x86_64 -drive format=raw,file=target/x86_64-myos/release/bootimage-myos.bin,snapshot=on -m 512M -serial stdio
 
+# Run in QEMU with the AI model attached as the primary slave drive (#28).
+# Build the image first:  pwsh tools/build-model-image.ps1 -Model model.bin -Tokenizer tokenizer.bin
+# (or  -Synthetic  for a tiny loader smoke-test image).
+run-ai: build
+	@echo "Starting MyOS in QEMU with AI model drive..."
+	qemu-system-x86_64 \
+		-drive format=raw,file=target/x86_64-myos/debug/bootimage-myos.bin,snapshot=on \
+		-drive format=raw,file=model.img,if=ide,index=1,snapshot=on \
+		-m 512M -serial stdio
+
 # Build release version
 build-release:
 	@echo "Building MyOS (Release)..."
@@ -65,6 +75,7 @@ help:
 	@echo "Available targets:"
 	@echo "  make build         - Build the OS"
 	@echo "  make run           - Run in QEMU"
+	@echo "  make run-ai        - Run in QEMU with the AI model drive (model.img, #28)"
 	@echo "  make run-kvm       - Run in QEMU with KVM (faster, Linux only)"
 	@echo "  make run-release   - Run optimized release build"
 	@echo "  make test          - Run tests"
