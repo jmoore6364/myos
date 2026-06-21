@@ -13,6 +13,9 @@ uart_16550 = "0.2.18"
 pic8259 = "0.10.1"
 pc-keyboard = "0.7.0"
 linked_list_allocator = "0.10.5"
+# Pure-Rust libm: core has no f32 transcendentals (cosf/sinf/powf/expf/sqrtf),
+# which the transformer forward pass (RoPE, softmax, SiLU, rmsnorm) needs. (#28)
+libm = "0.2"
 
 [dependencies.lazy_static]
 version = "1.4.0"

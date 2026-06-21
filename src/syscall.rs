@@ -203,9 +203,15 @@ fn syscall_ai_query(prompt_ptr: u64, prompt_len: u64, out_ptr: u64, out_cap: u64
         }
     };
 
-    // --- Stubbed backend (issue #11). Real on-device inference is issue #28. ---
-    // Echo the prompt back so the full syscall path is observable end-to-end.
-    let response = alloc::format!("[HAL stub] you said: {}", prompt);
+    // Real on-device inference (#28) when a model is loaded; otherwise fall back
+    // to the echo stub (#11) so the syscall path still works on a plain boot.
+    // The token cap bounds latency on the soft-float build (see AI_BACKEND.md).
+    const MAX_TOKENS: usize = 48;
+    let response = if crate::ai::is_ready() {
+        crate::ai::generate(prompt, MAX_TOKENS)
+    } else {
+        alloc::format!("[HAL stub] you said: {}", prompt)
+    };
     let bytes = response.as_bytes();
 
     let n = core::cmp::min(bytes.len(), out_cap as usize);

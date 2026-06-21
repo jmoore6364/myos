@@ -22,8 +22,9 @@
 //!
 //! The image is produced by `tools/build-model-image.ps1`. The two payloads are
 //! the stock llama2.c `model.bin` / `tokenizer.bin` (see AI_BACKEND.md), stored
-//! verbatim so the engine port (#28 core) can consume them unchanged.
+//! verbatim so the engine (model.rs) can consume them unchanged.
 
+use alloc::vec;
 use alloc::vec::Vec;
 use crate::ata;
 
@@ -32,10 +33,48 @@ const MAGIC: &[u8; 4] = b"MYAI";
 
 const SECTOR_SIZE: usize = 512;
 
+/// A heap byte buffer guaranteed to be 4-byte aligned, so it can be reinterpreted
+/// as `&[f32]`. A plain `Vec<u8>` only has alignment 1, which would make the f32
+/// weight views undefined behaviour. Backed by a `Vec<u32>` (alignment 4).
+pub struct AlignedBytes {
+    words: Vec<u32>,
+    byte_len: usize,
+}
+
+impl AlignedBytes {
+    /// Allocate a zeroed, 4-byte-aligned buffer of `byte_len` bytes.
+    pub fn zeroed(byte_len: usize) -> Self {
+        let words = byte_len.div_ceil(4);
+        AlignedBytes { words: vec![0u32; words], byte_len }
+    }
+
+    pub fn len(&self) -> usize {
+        self.byte_len
+    }
+
+    pub fn as_bytes(&self) -> &[u8] {
+        // SAFETY: words holds at least byte_len bytes; u32 -> u8 view is always valid.
+        unsafe { core::slice::from_raw_parts(self.words.as_ptr() as *const u8, self.byte_len) }
+    }
+
+    fn as_mut_bytes(&mut self) -> &mut [u8] {
+        // SAFETY: as above; exclusive borrow guarantees no aliasing.
+        unsafe { core::slice::from_raw_parts_mut(self.words.as_mut_ptr() as *mut u8, self.byte_len) }
+    }
+
+    /// View the buffer as f32 (length = byte_len / 4). Alignment is guaranteed by
+    /// the u32 backing store.
+    pub fn as_f32(&self) -> &[f32] {
+        // SAFETY: 4-byte aligned (u32 backing), and f32 has the same size/align as u32.
+        unsafe { core::slice::from_raw_parts(self.words.as_ptr() as *const f32, self.byte_len / 4) }
+    }
+}
+
 /// The model weights + tokenizer, loaded into the kernel heap.
 pub struct ModelBlob {
-    /// Raw llama2.c `model.bin` bytes (header + fp32 weight tensors).
-    pub model: Vec<u8>,
+    /// Raw llama2.c `model.bin` bytes (7xi32 header + fp32 weight tensors),
+    /// in a 4-byte-aligned buffer so the engine can view it as `&[f32]`.
+    pub model: AlignedBytes,
     /// Raw llama2.c `tokenizer.bin` bytes.
     pub tokenizer: Vec<u8>,
 }
@@ -69,37 +108,36 @@ pub fn load_from_slave() -> Result<ModelBlob, LoadError> {
     let tok_offset = read_u64(&header, 24);
     let tok_len = read_u64(&header, 32);
 
-    let model = read_range(model_offset, model_len)?;
-    let tokenizer = read_range(tok_offset, tok_len)?;
+    let mut model = AlignedBytes::zeroed(model_len as usize);
+    read_payload(model_offset, model.as_mut_bytes())?;
+
+    let mut tokenizer = vec![0u8; tok_len as usize];
+    read_payload(tok_offset, &mut tokenizer)?;
 
     Ok(ModelBlob { model, tokenizer })
 }
 
-/// Read `len` bytes starting at a sector-aligned `byte_offset` into a heap Vec.
-fn read_range(byte_offset: u64, len: u64) -> Result<Vec<u8>, LoadError> {
+/// Fill `dst` from a sector-aligned `byte_offset` on the slave drive.
+fn read_payload(byte_offset: u64, dst: &mut [u8]) -> Result<(), LoadError> {
     // The builder always sector-aligns payloads; bail rather than mis-read.
     if byte_offset % SECTOR_SIZE as u64 != 0 {
         return Err(LoadError::Truncated);
     }
 
-    let len = len as usize;
     let start_lba = (byte_offset / SECTOR_SIZE as u64) as u32;
-    let sector_count = len.div_ceil(SECTOR_SIZE);
-
-    let mut out = Vec::with_capacity(len);
     let mut sector = [0u8; SECTOR_SIZE];
-    for i in 0..sector_count {
-        ata::read_sector_slave(start_lba + i as u32, &mut sector)
-            .map_err(|_| LoadError::DiskError)?;
-        let remaining = len - out.len();
-        let take = core::cmp::min(SECTOR_SIZE, remaining);
-        out.extend_from_slice(&sector[..take]);
+    let mut written = 0usize;
+    let mut lba = start_lba;
+
+    while written < dst.len() {
+        ata::read_sector_slave(lba, &mut sector).map_err(|_| LoadError::DiskError)?;
+        let take = core::cmp::min(SECTOR_SIZE, dst.len() - written);
+        dst[written..written + take].copy_from_slice(&sector[..take]);
+        written += take;
+        lba += 1;
     }
 
-    if out.len() != len {
-        return Err(LoadError::Truncated);
-    }
-    Ok(out)
+    Ok(())
 }
 
 fn read_u64(buf: &[u8], at: usize) -> u64 {

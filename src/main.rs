@@ -227,10 +227,17 @@ pub extern "C" fn _start(boot_info: &'static mut bootloader::BootInfo) -> ! {
     #[cfg(test)]
     test_main();
 
-    // --- Issue #11 demo: round-trip a prompt through the AI syscall (INT 0x80). ---
-    // Proves the model is reachable as a kernel primitive. Backend is the stub in
-    // syscall_ai_query; real on-device inference is issue #28.
-    println!("[#11] ai(\"hi\") via INT 0x80 -> {}", syscall::ai("hi"));
+    // --- AI demo: round-trip a prompt through the AI syscall (INT 0x80). ---
+    // Proves the model is reachable as a kernel primitive. With the model drive
+    // attached (#28) this runs real on-device inference; otherwise it echoes via
+    // the stub (#11).
+    if ai::is_ready() {
+        println!("[#28] on-device inference, ai(\"Once upon a time\"):");
+        ai::generate_streaming("Once upon a time", 48);
+        println!();
+    } else {
+        println!("[#11] ai(\"hi\") via INT 0x80 -> {}", syscall::ai("hi"));
+    }
     println!();
 
     // Print initial shell prompt
