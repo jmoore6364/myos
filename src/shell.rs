@@ -88,8 +88,9 @@ impl Shell {
             "touch" => self.cmd_touch(args),
             "rm" => self.cmd_rm(args),
             "write" => self.cmd_write(args),
-            // AI command
+            // AI commands
             "ai" => self.cmd_ai(args),
+            "ask" => self.cmd_ask(args),
             // Task/Scheduler commands
             "ps" => self.cmd_ps(args),
             "spawn" => self.cmd_spawn(args),
@@ -154,7 +155,8 @@ impl Shell {
         println!("  app run <name> [args...] - Run an application");
         println!();
         println!("AI Commands:");
-        println!("  ai <request>    - Natural language programming");
+        println!("  ai <request>    - Natural language programming (falls back to HAL)");
+        println!("  ask <prompt>    - Ask HAL: free-form text from the on-device model");
         println!();
         println!("Task Management:");
         println!("  ps              - List all tasks");
@@ -748,9 +750,52 @@ impl Shell {
                 println!("[AI] Runtime error: {}", e);
             }
         } else {
-            println!("[AI] I'm not sure how to help with that yet.");
-            println!("[AI] Try 'ai help' to see what I can do!");
+            // Unknown input -> ask HAL. No code template matched, so defer to the
+            // on-device model rather than giving up (VISION.md pillar 1: the real
+            // intent fallback). The model is a storyteller, not a code model, so
+            // this is free-form text, not runnable HALScript.
+            if crate::ai::is_ready() {
+                println!("[AI] No code template for that. Asking HAL...");
+                println!();
+                self.run_model(&request, 96);
+            } else {
+                println!("[AI] I'm not sure how to help with that yet.");
+                println!("[AI] (No model loaded - boot with the AI drive for free-form answers.)");
+                println!("[AI] Try 'ai help' to see the built-in templates.");
+            }
         }
+    }
+
+    /// `ask <prompt>` — talk straight to the on-device model. Unlike `ai`, there is
+    /// no code-template layer: the prompt is fed to HAL and its continuation is
+    /// streamed back token by token. The shipped model is TinyStories, so it
+    /// answers like a storyteller.
+    fn cmd_ask(&self, args: &[&str]) {
+        if args.is_empty() {
+            println!("Usage: ask <prompt>");
+            println!();
+            println!("Examples:");
+            println!("  ask Once upon a time");
+            println!("  ask The robot looked at the stars and");
+            return;
+        }
+
+        if !crate::ai::is_ready() {
+            println!("[HAL] No model is loaded.");
+            println!("[HAL] Boot with the AI model drive attached to enable on-device answers.");
+            return;
+        }
+
+        let prompt = args.join(" ");
+        self.run_model(&prompt, 160);
+    }
+
+    /// Stream a model continuation to the console. `generate_streaming` re-emits the
+    /// prompt tokens as it primes the KV cache (like the boot demo), so the prompt
+    /// echoes back ahead of the continuation. Shared by `ask` and the `ai` fallback.
+    fn run_model(&self, prompt: &str, max_tokens: usize) {
+        crate::ai::generate_streaming(prompt, max_tokens);
+        println!();
     }
 
     fn extract_number(text: &str) -> Option<i64> {
