@@ -96,3 +96,19 @@ install-deps:
 	@echo "  Ubuntu/Debian: sudo apt install qemu-system-x86"
 	@echo "  macOS: brew install qemu"
 	@echo "  Windows: choco install qemu"
+
+# ---- Custom bootloader (boot/) ----------------------------------------------
+# Separate from the `cargo bootimage` targets above, which still boot the kernel
+# through vendor/bootloader. Needs NASM (see WINDOWS.md, "Custom bootloader").
+.PHONY: boot-image run-boot
+
+# Assemble boot/stage1.asm + boot/stage2.asm into target/boot/myos-boot.img
+# (stage 1 in sector 0, stage 2 from sector 1, kernel ELF at KERNEL_LBA if built).
+boot-image:
+	@echo "Building custom boot image..."
+	pwsh tools/build-boot.ps1
+
+# Boot the custom image in QEMU; the loader's sign-of-life goes to the serial port.
+run-boot: boot-image
+	@echo "Starting custom boot image in QEMU..."
+	qemu-system-x86_64 -drive format=raw,file=target/boot/myos-boot.img,snapshot=on -serial stdio -m 512M
