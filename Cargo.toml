@@ -35,6 +35,12 @@ panic = "abort"
 # so the build is reproducible and survives `cargo clean`. See WINDOWS.md.
 bootloader = { path = "vendor/bootloader" }
 
+[package.metadata.bootloader]
+# Map all physical memory at the same address the custom loader uses
+# (PHYS_MAP_OFFSET in boot/lmode.asm, boot_info::PHYSICAL_MEMORY_OFFSET in the
+# kernel). A string, because the value does not fit a TOML integer.
+physical-memory-offset = "0xFFFF800000000000"
+
 [package.metadata.bootimage]
 # `snapshot=on` is required on QEMU 7+/11: the boot image size is not a multiple
 # of the host disk's request alignment, so QEMU refuses to open it read-write

@@ -34,8 +34,10 @@
 ;   memory and KERNEL_LOAD_BUFFER (1 MiB + 16 MiB). The second range is the
 ;   "all physical memory at one offset" map the kernel expects: the kernel
 ;   reads the offset from its boot info (physical_memory_offset), so
-;   handoff.asm must report PHYS_MAP_OFFSET there. RAM above PHYS_MAP_GIB GiB
-;   is not mapped.
+;   handoff.asm must report PHYS_MAP_OFFSET there. When E820 reports usable
+;   RAM above PHYS_MAP_GIB GiB, handoff.asm adds one page directory per extra
+;   GiB (taken from elf_next_table) and hooks it into LMODE_PDPT_PHYS; it
+;   relies on LMODE_PDPT_PHYS, LMODE_PTE_TABLE and LMODE_PTE_LARGE below.
 ;
 ; Page-table area use (pages from PAGE_TABLE_ADDR):
 ;

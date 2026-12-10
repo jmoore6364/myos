@@ -8,12 +8,28 @@ use lazy_static::lazy_static;
 // Global frame allocator for runtime page table management
 lazy_static! {
     pub static ref FRAME_ALLOCATOR: Mutex<Option<BootInfoFrameAllocator>> = Mutex::new(None);
+    /// Virtual address at which the loader mapped all physical memory
+    /// (virtual = physical + offset), taken from the boot info in `init`.
+    ///
+    /// The kernel relies on every frame it uses (page tables, frames from the
+    /// boot-info memory map) being reachable there. The custom loader maps it
+    /// with 2 MiB pages in `boot/lmode.asm` and `boot/handoff.asm`;
+    /// bootloader 0.9 does so through its `map_physical_memory` feature. Both
+    /// use `boot_info::PHYSICAL_MEMORY_OFFSET`.
     pub static ref PHYS_MEM_OFFSET: Mutex<VirtAddr> = Mutex::new(VirtAddr::new(0));
 }
 
 /// Initialize memory management
 pub fn init(boot_info: &'static mut bootloader::BootInfo) {
     let phys_mem_offset = VirtAddr::new(boot_info.physical_memory_offset);
+    if boot_info.physical_memory_offset != crate::boot_info::PHYSICAL_MEMORY_OFFSET {
+        // Not fatal: the offset from the boot info is the one that is used.
+        crate::serial_println!(
+            "[kernel] warning: physical memory offset {:#x} differs from the expected {:#x}",
+            boot_info.physical_memory_offset,
+            crate::boot_info::PHYSICAL_MEMORY_OFFSET
+        );
+    }
     let mut mapper = unsafe { init_mapper(phys_mem_offset) };
     let mut frame_allocator = unsafe {
         BootInfoFrameAllocator::init(&boot_info.memory_map)
