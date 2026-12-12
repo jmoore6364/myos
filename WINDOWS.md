@@ -176,3 +176,82 @@ accepted without a command-line flag.
 
 The same `bootimage-myos.bin` is a raw bootable disk image; see the main
 [README](README.md#on-real-hardware-usb-boot) for VDI conversion and USB notes.
+
+---
+
+## 7. Custom bootloader (`boot/`) — needs NASM
+
+MyOS is growing its own two-stage BIOS bootloader in `boot/`. It is **separate
+from everything above**: `cargo bootimage` / `cargo run` still boot the kernel
+through the vendored `bootloader` crate and do not need anything in this
+section. You only need it to work on `boot/`.
+
+### Assembler: NASM
+
+The `boot/*.asm` files are written for **[NASM](https://www.nasm.us/)**
+(Intel syntax, `%include`, flat `-f bin` output; any 2.x release works). It is
+not part of the Rust toolchain, so install it once:
+
+```powershell
+choco install nasm -y          # Chocolatey (run from an elevated prompt)
+# or
+winget install NASM.NASM       # winget
+# or download the installer from https://www.nasm.us/
+```
+
+These installers put `nasm.exe` in `C:\Program Files\NASM` but **do not always
+add it to `PATH`**. `tools/build-boot.ps1` looks for NASM in this order, so any
+one of them is enough:
+
+1. the `-Nasm <path>` argument
+2. the `NASM` environment variable (full path to `nasm.exe`)
+3. `nasm` on `PATH`
+4. `C:\Program Files\NASM`, `C:\Program Files (x86)\NASM`, `%LOCALAPPDATA%\bin\NASM`
+
+```powershell
+& "C:\Program Files\NASM\nasm.exe" -v     # verify
+```
+
+(Linux: `sudo apt install nasm`; macOS: `brew install nasm`.)
+
+### Build and run the boot image
+
+```powershell
+pwsh tools/build-boot.ps1
+qemu-system-x86_64 -drive format=raw,file=target/boot/myos-boot.img,snapshot=on -serial stdio
+```
+
+or `make boot-image` / `make run-boot`. The script assembles `boot/stage1.asm`
+and `boot/stage2.asm` to `target/boot/stage1.bin` / `stage2.bin` and writes the
+raw image `target/boot/myos-boot.img`: stage 1 in sector 0, stage 2 from
+sector 1, and — if `target/x86_64-myos/debug/myos` has been built — the kernel
+ELF at the sector given by `KERNEL_LBA` in `boot/layout.inc`. It stops with a
+clear message if NASM or `boot/stage1.asm` is missing. As with the regular
+image, keep `snapshot=on`.
+
+> **Not yet verified end to end.** The scaffold was written on a machine
+> without NASM and before `boot/stage1.asm` existed, so the steps above describe
+> what the script is written to do, not observed output. Until stage 1 lands the
+> script stops with "boot/stage1.asm is missing"; to check stage 2 on its own,
+> run `nasm -f bin -I boot/ -o target/boot/stage2.bin boot/stage2.asm`.
+
+The loader is written to report progress on the serial port (`[boot] ...` lines), which is
+what `-serial stdio` shows; nothing is drawn on the VGA screen yet.
+
+### How `boot/` is organised
+
+| File | Label | Role |
+|------|-------|------|
+| `layout.inc` | — | Fixed addresses and disk sectors shared by every stage |
+| `serial.inc` | `serial_putsNN`, `SERIAL_PRINTnn` | COM1 output for 16/32/64-bit code |
+| `stage1.asm` | — | Boot sector: loads stage 2 and jumps to it |
+| `stage2.asm` | `stage2_entry` | Real-mode entry; includes and chains the files below |
+| `a20.asm` | `a20_enable` | Enable the A20 line (called, returns) |
+| `e820.asm` | `e820_collect` | Collect the BIOS memory map (called, returns) |
+| `pmode.asm` | `enter_protected_mode` | Real mode → 32-bit protected mode |
+| `lmode.asm` | `enter_long_mode` | Protected mode → 64-bit long mode |
+| `elf.asm` | `load_kernel` | Load and map the kernel ELF (called, returns entry in `RAX`) |
+| `handoff.asm` | `kernel_handoff` | Build the boot info and jump into the kernel |
+
+Each file starts with a comment stating the contract its label must meet. Files
+that are still stubs either just return or print a marker and halt.

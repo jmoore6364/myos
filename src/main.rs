@@ -33,6 +33,7 @@ mod simplefs;
 mod elf;
 mod usermode;
 mod ai;
+mod boot_info;
 
 lazy_static! {
     pub static ref SHELL: Mutex<shell::Shell> = Mutex::new(shell::Shell::new());
@@ -183,6 +184,8 @@ pub extern "C" fn _start(boot_info: &'static mut bootloader::BootInfo) -> ! {
     unsafe { interrupts::PICS.lock().write_masks(0xFC, 0xFF) };
 
     println!("[4/6] Initializing memory...");
+    // Serial proof of the handoff: which loader called us and what it passed.
+    boot_info::log(boot_info);
     memory::init(boot_info);
 
     println!("[5/7] Initializing time...");
