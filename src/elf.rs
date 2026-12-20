@@ -258,7 +258,7 @@ impl ElfBinary {
 mod tests {
     use super::*;
 
-    #[test]
+    #[test_case]
     fn test_elf_magic() {
         assert_eq!(ELF_MAGIC, [0x7F, 0x45, 0x4C, 0x46]);
     }

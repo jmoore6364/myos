@@ -184,7 +184,7 @@ pub unsafe fn execute_user_program(
 mod tests {
     use super::*;
 
-    #[test]
+    #[test_case]
     fn test_user_context_creation() {
         let ctx = UserContext::new(0x400000, 0x7FFFFFFF000, None);
         assert_eq!(ctx.entry_point, 0x400000);

@@ -1,6 +1,11 @@
 #![no_std]
 #![no_main]
 #![feature(abi_x86_interrupt)]
+// `cargo test` has no `test` crate on this no_std target, so tests are
+// `#[test_case]` functions collected into `test_main()` and run in QEMU.
+#![feature(custom_test_frameworks)]
+#![test_runner(crate::test_harness)]
+#![reexport_test_harness_main = "test_main"]
 
 extern crate alloc;
 
@@ -210,13 +215,20 @@ pub extern "C" fn _start(boot_info: &'static mut bootloader::BootInfo) -> ! {
     println!("[10/12] Enabling interrupts...");
     x86_64::instructions::interrupts::enable();
 
-    println!("[11/12] Creating test tasks...");
-    init_test_tasks();
+    // The demo tasks are skipped in the test build so the scheduler does not
+    // preempt the test run or interleave its output.
+    #[cfg(not(test))]
+    {
+        println!("[11/12] Creating test tasks...");
+        init_test_tasks();
+    }
 
     println!("[12/12] Starting scheduler...");
 
     println!();
     println!("✓ Kernel initialized successfully!");
+    // println! only reaches the VGA screen; the Boot check reads the serial port.
+    serial_println!("Kernel initialized");
     println!();
     println!("Welcome to MyOS - The AI-Powered Operating System");
     println!("System Information:");
@@ -256,6 +268,8 @@ pub extern "C" fn _start(boot_info: &'static mut bootloader::BootInfo) -> ! {
 #[cfg(not(test))]
 #[panic_handler]
 fn panic(info: &PanicInfo) -> ! {
+    // Serial first, so a failed boot is visible in the headless Boot check.
+    serial_println!("[kernel] PANIC: {}", info);
     println!("{}", info);
     loop {
         x86_64::instructions::hlt();
@@ -273,15 +287,32 @@ fn panic(info: &PanicInfo) -> ! {
     }
 }
 
+/// A test case that reports its own name and result on the serial port.
 #[cfg(test)]
-fn test_harness(tests: &[&dyn Fn()]) {
+pub trait Testable {
+    fn run(&self);
+}
+
+#[cfg(test)]
+impl<T: Fn()> Testable for T {
+    fn run(&self) {
+        serial_print!("{}...\t", core::any::type_name::<T>());
+        self();
+        serial_println!("[ok]");
+    }
+}
+
+#[cfg(test)]
+pub fn test_harness(tests: &[&dyn Testable]) {
     serial_println!("Running {} tests", tests.len());
     for test in tests {
-        test();
+        test.run();
     }
+    serial_println!("All {} tests passed", tests.len());
     exit_qemu(QemuExitCode::Success);
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u32)]
 pub enum QemuExitCode {
@@ -289,6 +320,7 @@ pub enum QemuExitCode {
     Failed = 0x11,
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn exit_qemu(exit_code: QemuExitCode) {
     use x86_64::instructions::port::Port;
 
