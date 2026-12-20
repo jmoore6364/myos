@@ -184,27 +184,27 @@ pub fn log(boot_info: &BootInfo) {
 mod tests {
     use super::*;
 
-    #[test]
+    #[test_case]
     fn test_ext_magic() {
         assert_eq!(EXT_MAGIC.to_le_bytes(), *b"MYOSBOOT");
         // The value boot/handoff.asm spells out as BI_EXT_MAGIC.
         assert_eq!(EXT_MAGIC, 0x544F_4F42_534F_594D);
     }
 
-    #[test]
+    #[test_case]
     fn test_ext_offset_inside_page() {
         assert!(EXT_OFFSET >= size_of::<BootInfo>());
         assert!(EXT_OFFSET + size_of::<BootInfoExt>() <= PAGE_SIZE);
     }
 
-    #[test]
+    #[test_case]
     fn test_phys_offset_is_pml4_256() {
         assert_eq!((PHYSICAL_MEMORY_OFFSET >> 39) & 0x1FF, 256);
         // Canonical: bits 63..47 are all ones.
         assert_eq!(PHYSICAL_MEMORY_OFFSET >> 47, 0x1_FFFF);
     }
 
-    #[test]
+    #[test_case]
     fn test_ext_layout() {
         assert_eq!(size_of::<BootInfoExt>(), 0x50);
         assert_eq!(offset_of!(BootInfoExt, e820_count), 0x48);
